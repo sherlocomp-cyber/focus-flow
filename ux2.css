@@ -7,6 +7,7 @@
    3. Beranda (HP): timer mini naik tepat setelah kartu Katak
    4. Tahap 2: ikon judul kartu (ux2.js), tanpa backdrop-filter pada kartu
    5. Tahap 3: hitam murni AMOLED, target fokus harian (lihat HANDOFF-focus-flow-v3.md)
+   8. Tahap 7 (28 Nov 2026): polish UI/UX, CSS saja (toggle, kontras, area aman, kontras tinggi)
    Warna aksen memakai var(--primary) (mengikuti tema: gelap #3DB57F, kertas merah),
    BUKAN var(--primary-1) yang tetap hijau tua di tema gelap.
    ========================================================= */
@@ -112,4 +113,43 @@ html.ff-amoled[data-theme="dark"] .pill-nav{background:rgba(8,10,9,.92)}
   #page-fokus #focusStart{order:-1;flex:1 1 100%;min-height:54px;font-size:17px}
   #page-fokus #focusSkip,#page-fokus #focusReset{flex:1 1 0;background:rgba(255,255,255,.14);color:#fff;
     box-shadow:none;border:1px solid rgba(255,255,255,.45)}
+}
+
+/* ===== 8. Tahap 7 (28 Nov 2026): polish UI/UX, CSS saja — BELUM DIUJI secara visual =====
+   Dasar temuan (dari membaca styles.css, improve.css, ux.css, paper.css, ux2.css; belum dirender):
+   8a Aturan global "button{min-width:44px;min-height:44px}" (styles.css) ikut mengenai .toggle, sehingga
+      saklar yang dirancang 52x30 menjadi 52x44 (lonjong gemuk). Polanya sama dengan .info dan .task-check
+      di ux.css: tampilan kecil, area sentuh 44px dipertahankan lewat ::after.
+   8b --muted terang #6B736E di atas latar #F6F3EE = kontras 4,4:1 (di bawah 4,5:1 untuk teks kecil 11-12px
+      yang banyak dipakai di label/keterangan). #5E6661 = 5,3:1. Hanya token tema terang; tema gelap,
+      AMOLED, dan kertas punya token sendiri (spesifisitas lebih tinggi) sehingga tidak berubah.
+   8c Mode lanskap berponi/lubang kamera: isi bisa tertutup tepi; beri bantalan area aman kiri-kanan (0 di potret).
+   8d Preferensi "kontras tinggi" dari sistem belum ada penanganannya: garis pemisah dan teks redup diperkuat.
+   8e Mode warna paksa (forced-colors): status saklar dan tab aktif hanya dibedakan lewat warna latar,
+      yang dihapus mode ini; beri garis tepi sistem agar status tetap terbaca. */
+
+/* 8a Saklar */
+.toggle{width:52px;height:30px;min-width:52px;min-height:30px;display:inline-flex;align-items:center;flex:0 0 auto;position:relative}
+.toggle::after{content:"";position:absolute;inset:-7px -4px}
+
+/* 8b Teks redup tema terang */
+:root{--muted:#5E6661}
+
+/* 8c Area aman samping (lanskap) */
+.app-shell{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+
+/* 8d Kontras tinggi (preferensi sistem) */
+@media(prefers-contrast:more){
+  :root{--line:rgba(31,36,33,.38);--muted:#464D49}
+  html[data-theme="dark"]{--line:rgba(236,239,236,.42);--muted:#CBD2CD}
+}
+@media(prefers-contrast:more) and (prefers-color-scheme:dark){
+  html[data-theme="system"]{--line:rgba(236,239,236,.42);--muted:#CBD2CD}
+}
+
+/* 8e Mode warna paksa */
+@media(forced-colors:active){
+  .toggle{border:2px solid ButtonText}
+  .toggle.on{border-color:Highlight}
+  .nav-item.active,.task-tab.active,.mode-btn.active,.ambient-btn.active{outline:2px solid Highlight;outline-offset:-2px}
 }
