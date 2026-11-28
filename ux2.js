@@ -11,7 +11,9 @@
    Tahap 4 (bagian 15, jembatan JS): tombol Kembali Android, getar lewat plugin, warna bilah status;
    aktif hanya bila plugin Capacitor-nya terpasang di APK
    Tahap 7 (28 Nov 2026): bagian 9-10 kini memakai SATU target harian (dailyTargetMin, sama dengan tombol
-   target di halaman Fokus; dailyGoalMin tidak dipakai lagi); bagian 16 melipat kartu sekunder Ruang Fokus di HP
+   target di halaman Fokus; dailyGoalMin tidak dipakai lagi); bagian 16 melipat kartu sekunder Ruang Fokus di HP;
+   bagian 17 lonceng akhir sesi lebih jelas + getar; bagian 18 jembatan alarm @capacitor/local-notifications
+   (aktif hanya bila plugin terpasang)
    ========================================================= */
 (function(){
 "use strict";
@@ -222,8 +224,9 @@ step("look-card",()=>{
   sel.onchange=()=>{
     S3().dailyTargetMin=+sel.value;saveDB();
     window.__ffDailyRender&&window.__ffDailyRender();
-    /* tombol target di halaman Fokus (focus-plus.js) ikut disegarkan bila fungsinya tersedia */
-    try{if(typeof window.updateDaily==="function")window.updateDaily()}catch(_){}
+    /* Tombol target di halaman Fokus (focus-plus.js) menyegarkan diri pada render berikutnya karena
+       tanda tangannya memuat dailyTarget(); updateDaily() tidak global, jadi cukup picu renderFocusUI. */
+    try{renderFocusUI()}catch(_){}
   };
 });
 
@@ -592,5 +595,70 @@ step("focus-fold",()=>{
     const c=a.closest(".ff-foldable");
     if(c)set(c,false);
   },true);
+});
+
+/* ---------- 17. LONCENG AKHIR SESI ----------
+   playBell() asli (habits-focus.js) hanya satu nada 0,5 detik dan membuat AudioContext baru tanpa pernah menutupnya
+   (konteks menumpuk setiap sesi). Gantikan dengan tiga nada naik (sekitar 1,6 detik), tutup konteks setelah selesai,
+   dan getar panjang bila getar sentuhan menyala. finishTimedPhase memanggil playBell lewat nama global, jadi
+   penggantian ini berlaku di semua jalur. */
+step("bell",()=>{
+  window.playBell=function(){
+    try{
+      const C=window.AudioContext||window.webkitAudioContext;
+      if(C){
+        const c=new C();
+        if(c.state==="suspended"&&c.resume)c.resume().catch(()=>{});
+        const t0=c.currentTime,master=c.createGain();
+        master.gain.value=.6;master.connect(c.destination);
+        [880,1108.7,1318.5].forEach((f,i)=>{
+          const o=c.createOscillator(),g=c.createGain(),t=t0+i*.35;
+          o.type="sine";o.frequency.value=f;
+          g.gain.setValueAtTime(.0001,t);
+          g.gain.exponentialRampToValueAtTime(.4,t+.03);
+          g.gain.exponentialRampToValueAtTime(.0001,t+1.1);
+          o.connect(g);g.connect(master);o.start(t);o.stop(t+1.2);
+        });
+        setTimeout(()=>{try{c.close()}catch(_){}},2600);
+      }
+    }catch(_){}
+    try{if(navigator.vibrate&&S3().haptics!==false)navigator.vibrate([250,120,250,120,500])}catch(_){}
+  };
+});
+
+/* ---------- 18. ALARM AKHIR SESI SAAT LAYAR MATI (@capacitor/local-notifications) ----------
+   WebView bisa dibekukan Android saat layar mati, sehingga timer di JS tidak berjalan dan tidak ada bunyi sampai
+   aplikasi dibuka lagi. Dengan plugin, akhir fase dijadwalkan sebagai alarm sistem. Dijadwalkan pada targetAt + 1,5 detik:
+   bila aplikasi terbuka, fase selesai dan renderFocusUI membatalkannya sebelum waktunya (tidak ada notifikasi ganda);
+   bila aplikasi beku, notifikasi muncul terlambat 1,5 detik. Mode Flow (tanpa target) tidak dijadwalkan.
+   Satu id tetap (4101), jadi jadwal baru menggantikan yang lama. Aktif hanya bila plugin terpasang; di browser/PWA
+   blok ini tidak melakukan apa-apa. Izin: Android 13+ perlu POST_NOTIFICATIONS (diminta di sini), dan alarm tepat
+   perlu USE_EXACT_ALARM / SCHEDULE_EXACT_ALARM di AndroidManifest (lihat HANDOFF). */
+step("native-alarm",()=>{
+  const P=capPlugins(),LN=P&&P.LocalNotifications;
+  if(!LN||typeof LN.schedule!=="function")return;
+  const ID=4101,fs=focusState;
+  let key="",ready=false;
+  const prep=()=>{
+    if(ready)return;ready=true;
+    try{if(typeof LN.requestPermissions==="function")quiet(LN.requestPermissions())}catch(_){}
+    try{if(typeof LN.createChannel==="function")quiet(LN.createChannel({id:"ff-timer",name:"Timer fokus",description:"Akhir sesi fokus dan istirahat",importance:5,visibility:1,vibration:true}))}catch(_){}
+  };
+  const msg=()=>fs.phase==="focus"
+    ?((fs.focusCount+1)%4===0?"Empat sesi selesai. Saatnya istirahat panjang.":"Sesi fokus selesai. Istirahat sebentar.")
+    :"Istirahat selesai. Waktunya kembali fokus.";
+  const sync=()=>{
+    const on=!!(fs.running&&fs.targetAt&&fs.mode!=="flow");
+    const k=on?fs.phase+"|"+fs.targetAt:"";
+    if(k===key)return;
+    key=k;
+    if(!on){try{quiet(LN.cancel({notifications:[{id:ID}]}))}catch(_){}return}
+    prep();
+    try{quiet(LN.schedule({notifications:[{id:ID,title:"FocusFlow",body:msg(),channelId:"ff-timer",schedule:{at:new Date(fs.targetAt+1500),allowWhileIdle:true}}]}))}catch(_){}
+  };
+  const _r=window.renderFocusUI;
+  window.renderFocusUI=function(){const r=_r.apply(this,arguments);step("native-alarm-sync",sync);return r};
+  window.__ffAlarmSync=sync;
+  sync();
 });
 })();
