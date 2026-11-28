@@ -10,6 +10,8 @@
    Tahap 5 (bagian 11-14): filter "Hari ini", geser kartu tugas, tugas berulang, ringkasan mingguan
    Tahap 4 (bagian 15, jembatan JS): tombol Kembali Android, getar lewat plugin, warna bilah status;
    aktif hanya bila plugin Capacitor-nya terpasang di APK
+   Tahap 7 (28 Nov 2026): bagian 9-10 kini memakai SATU target harian (dailyTargetMin, sama dengan tombol
+   target di halaman Fokus; dailyGoalMin tidak dipakai lagi); bagian 16 melipat kartu sekunder Ruang Fokus di HP
    ========================================================= */
 (function(){
 "use strict";
@@ -158,10 +160,19 @@ step("mode-info-tip",()=>{
 /* =========================================================
    TAHAP 3 — HP AMOLED (lihat HANDOFF-focus-flow-v3.md)
    Pengaturan baru disimpan di DB.profile.settings: amoled (bool, bawaan mati),
-   haptics (bool, bawaan nyala), dailyGoalMin (menit; 0 = mati, bawaan 60).
+   haptics (bool, bawaan nyala). Target fokus harian memakai dailyTargetMin (milik focus-plus.js, bawaan 120).
    ========================================================= */
 const S3=()=>DB.profile.settings;
 const mqDark=window.matchMedia("(prefers-color-scheme: dark)");
+
+/* Satu target fokus harian untuk Beranda, Pengaturan, dan halaman Fokus (dailyTargetMin).
+   Pilihan di Pengaturan selalu memuat nilai yang sedang aktif, termasuk yang diatur lewat tombol di halaman Fokus. */
+const GOALS=[30,60,90,120,180,240];
+const curGoal=()=>{const g=+S3().dailyTargetMin;return g>0?g:120};
+const goalOpts=()=>{
+  const c=curGoal(),l=GOALS.includes(c)?GOALS:GOALS.concat(c).sort((a,b)=>a-b);
+  return l.map(g=>'<option value="'+g+'">'+g+' menit</option>').join("");
+};
 
 /* ---------- 8. HITAM MURNI (AMOLED) ----------
    CSS ada di ux2.css (html.ff-amoled, hanya tema gelap / sistem-gelap). Di sini: pasang kelas dan
@@ -186,7 +197,6 @@ step("amoled",()=>{
 step("look-card",()=>{
   const freeze=$i("useFreezeBtn"),host=freeze&&freeze.closest("article");
   if(!host||$i("ffLookCard"))return;
-  const goals=[0,30,60,90,120,180,240];
   host.insertAdjacentHTML("afterend",
     '<article class="bento-card glass span-4" id="ffLookCard">'+
       '<h2 class="card-title">Tampilan &amp; sentuhan</h2>'+
@@ -195,9 +205,8 @@ step("look-card",()=>{
         '<button class="toggle" id="ffAmoled" type="button" role="switch" aria-checked="false" aria-label="Hitam murni AMOLED"><i></i></button></div>'+
       '<div class="setting-row"><span>Getar sentuhan<small>Getaran halus saat mengetuk tombol utama.</small></span>'+
         '<button class="toggle" id="ffHaptics" type="button" role="switch" aria-checked="false" aria-label="Getar sentuhan"><i></i></button></div>'+
-      '<label class="setting-row"><span>Target fokus harian<small>Bilah progres tampil di Beranda.</small></span>'+
-        '<select class="filter-select" id="ffDailyGoal" aria-label="Target fokus harian">'+
-        goals.map(g=>'<option value="'+g+'">'+(g?g+" menit":"Mati")+'</option>').join("")+'</select></label>'+
+      '<label class="setting-row"><span>Target fokus harian<small>Dipakai di Beranda dan halaman Fokus.</small></span>'+
+        '<select class="filter-select" id="ffDailyGoal" aria-label="Target fokus harian">'+goalOpts()+'</select></label>'+
     '</article>');
 
   const bind=(id,key,dflt,after)=>{
@@ -209,8 +218,13 @@ step("look-card",()=>{
   bind("ffAmoled","amoled",false,()=>window.__ffAmoledApply&&window.__ffAmoledApply());
   bind("ffHaptics","haptics",true);
   const sel=$i("ffDailyGoal");
-  sel.value=String(S3().dailyGoalMin===undefined?60:S3().dailyGoalMin);
-  sel.onchange=()=>{S3().dailyGoalMin=+sel.value;saveDB();window.__ffDailyRender&&window.__ffDailyRender()};
+  sel.value=String(curGoal());
+  sel.onchange=()=>{
+    S3().dailyTargetMin=+sel.value;saveDB();
+    window.__ffDailyRender&&window.__ffDailyRender();
+    /* tombol target di halaman Fokus (focus-plus.js) ikut disegarkan bila fungsinya tersedia */
+    try{if(typeof window.updateDaily==="function")window.updateDaily()}catch(_){}
+  };
 });
 
 step("haptics",()=>{
@@ -226,15 +240,18 @@ step("haptics",()=>{
 
 /* ---------- 10. TARGET FOKUS HARIAN ----------
    Bilah "Target hari ini: x / y menit" di kartu "Fokus 7 hari" (Beranda). Menit hari ini = elemen terakhir
-   focusByDay() (hanya sesi selesai). Selebrasi sekali saat melintasi target selama aplikasi terbuka;
-   saat aplikasi pertama dibuka dengan target sudah terlampaui tidak ada selebrasi.
+   focusByDay() (hanya sesi selesai). Target = dailyTargetMin, setelan yang sama dengan tombol target di halaman
+   Fokus (focus-plus.js), jadi hanya ada satu angka. Saat target terlampaui selama aplikasi terbuka, ada getar
+   pendek; pesan "tercapai" tidak diulang di sini karena focus-plus.js sudah menampilkannya di modal refleksi.
    Id/kelas bilah ini #ffHomeDaily / .ff-home-daily: focus-plus.js sudah memakai #ffDaily dan .ff-daily untuk
-   tombol target di halaman Fokus (setelan lain: dailyTargetMin, bawaan 120). Nama yang sama membuat bilah Beranda
-   tidak pernah dibuat dan isi tombol di halaman Fokus tertimpa. */
+   tombol target di halaman Fokus. Nama yang sama membuat bilah Beranda tidak pernah dibuat dan isi tombol di
+   halaman Fokus tertimpa. */
 step("daily-goal",()=>{
   let last=null;
-  const goal=()=>{const g=S3().dailyGoalMin;return g===undefined?60:(+g||0)};
+  const goal=()=>curGoal();
   const render=()=>step("daily-render",()=>{
+    const sel=$i("ffDailyGoal");
+    if(sel){sel.innerHTML=goalOpts();sel.value=String(curGoal())}
     const chart=$i("focusChart"),card=chart&&chart.closest(".bento-card");if(!card)return;
     let box=$i("ffHomeDaily");const g=goal();
     if(!g){if(box)box.remove();last=null;return}
@@ -244,7 +261,6 @@ step("daily-goal",()=>{
     box.innerHTML='<div class="ff-home-daily-top"><span>Target hari ini</span><span>'+today+' / '+g+' menit'+(hit?' ✓':'')+'</span></div>'+
       '<div class="progress-track" role="progressbar" aria-label="Target fokus harian" aria-valuemin="0" aria-valuemax="'+g+'" aria-valuenow="'+Math.min(today,g)+'"><div class="progress-fill" style="width:'+pct+'%"></div></div>';
     if(last!==null&&last<g&&today>=g){
-      toast("Target fokus hari ini tercapai. Mantap! 🎉");
       try{if(navigator.vibrate&&S3().haptics!==false)navigator.vibrate([60,40,60])}catch(_){}
     }
     last=today;
@@ -515,5 +531,66 @@ step("native-statusbar",()=>{
   window.applyTheme=function(){const r=_theme.apply(this,arguments);step("statusbar-sync",sync);return r};
   window.__ffStatusBarSync=sync;
   sync();
+});
+
+/* =========================================================
+   TAHAP 7 — RUANG FOKUS DI HP
+   ========================================================= */
+
+/* ---------- 16. LIPAT KARTU SEKUNDER RUANG FOKUS (HP) ----------
+   Halaman Fokus punya 8 kartu; yang dipakai tiap sesi hanya timer, pilih tugas, dan mode. Empat kartu sekunder
+   (Suasana fokus, Pengaturan sesi, Gangguan selama sesi, Sesi terakhir) kini terlipat di layar < 700px; ketuk
+   judulnya atau panah di kanan untuk membuka. Hanya tampilan (kelas .ff-collapsed): isi kartu tetap ada di DOM,
+   jadi kode lain (focus-plus.js, features.js, ux2.js bagian 2) tetap bisa mengisinya. Tombol "＋ Catat" membuka
+   kartu Gangguan. Di layar lebar tidak ada yang berubah. Kartu dikenali lewat id isi kartunya. */
+step("focus-fold",()=>{
+  const page=$i("page-fokus");if(!page)return;
+  const mq=window.matchMedia("(max-width:699px)");
+  const st=document.createElement("style");
+  st.textContent=
+    ".ff-chev{display:none}"+
+    "@media(max-width:699px){"+
+      ".ff-foldable>.card-head{cursor:pointer}"+
+      ".ff-foldable .ff-chev{display:inline-flex;flex:0 0 auto;margin-left:auto}"+
+      ".ff-foldable .ff-chev svg{transition:transform .2s var(--ease)}"+
+      ".ff-foldable .ff-chev[aria-expanded=\"true\"] svg{transform:rotate(180deg)}"+
+      ".ff-foldable.ff-collapsed>:not(.card-head){display:none}"+
+      ".ff-foldable.ff-collapsed>.card-head{margin-bottom:0}"+
+    "}";
+  document.head.appendChild(st);
+  const CH='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const set=(card,collapsed)=>{
+    card.classList.toggle("ff-collapsed",collapsed);
+    const b=card.querySelector(".ff-chev");
+    if(b)b.setAttribute("aria-expanded",String(!collapsed));
+  };
+  const cards=[];
+  ["ambientVolume","focusAutoStart","interruptionList","lastSessionInfo"].forEach(id=>{
+    const el=$i(id),card=el&&el.closest("article.bento-card");
+    if(!card||cards.includes(card))return;
+    const head=card.querySelector(":scope>.card-head");if(!head)return;
+    const t=head.querySelector(".card-title");
+    const b=document.createElement("button");
+    b.type="button";b.className="pill-btn icon ghost ff-chev";
+    b.setAttribute("aria-label",(t?t.textContent.trim():"Kartu")+": buka atau tutup");
+    b.innerHTML=CH;
+    head.appendChild(b);
+    card.classList.add("ff-foldable");
+    head.addEventListener("click",e=>{
+      if(!mq.matches)return;
+      if(e.target.closest("button:not(.ff-chev),a,input,select,.info"))return;
+      set(card,!card.classList.contains("ff-collapsed"));
+    });
+    cards.push(card);
+  });
+  cards.forEach(c=>set(c,mq.matches));
+  if(mq.addEventListener)mq.addEventListener("change",e=>cards.forEach(c=>set(c,e.matches)));
+  /* Mencatat gangguan: buka kartunya agar catatan baru langsung terlihat */
+  document.addEventListener("click",e=>{
+    const a=e.target&&e.target.closest?e.target.closest("#addInterruption"):null;
+    if(!a)return;
+    const c=a.closest(".ff-foldable");
+    if(c)set(c,false);
+  },true);
 });
 })();
